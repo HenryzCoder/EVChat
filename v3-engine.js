@@ -71,5 +71,55 @@
     });
     return {rows,matched};
   }
-  api.V3Engine={prepare,score};
+  // Per-cell breakdown of the frozen hybrid_v1 pairwise scorer. Reuses the
+  // features already returned by score(); O(N * 7) for the selected cell.
+  function explain(result,model,cellName){
+    const {d}=model;
+    const rows=result&&result.rows;
+    if(!rows||!rows.length)throw Error('缺少 targeting_V3 结果，无法展开推导。');
+    const row=rows.find(r=>r.name===cellName);
+    if(!row)throw Error('该细胞不在 targeting_V3 参考范围内。');
+    const others=rows.filter(r=>r!==row);
+    const n=others.length;
+    if(!n)throw Error('targeting_V3 参考细胞不足，无法进行成对比较。');
+    const detail=features.map((key,k)=>({key,raw:row.features[k],
+      standardized:row.features[k]==null?null:(row.features[k]-d.mean[k])/d.scale[k],
+      coef:d.coef[k],scale:d.scale[k],mean:d.mean[k],weight:d.coef[k]/d.scale[k],
+      higher:0,lower:0,equal:0,missing:0,signSum:0,signMean:0,contribution:0}));
+    let sumLogit=0,sumP=0,wins=0,losses=0,ties=0;
+    for(const other of others){
+      let logit=d.intercept;
+      for(let k=0;k<features.length;k++){
+        const left=row.features[k],right=other.features[k];
+        let dir=0;
+        if(left==null||right==null){
+          detail[k].missing++;
+        }else{
+          dir=Math.sign(left-right);
+          if(dir>0)detail[k].higher++;else if(dir<0)detail[k].lower++;else detail[k].equal++;
+          detail[k].signSum+=dir;
+        }
+        logit+=d.coef[k]*(dir-d.mean[k])/d.scale[k];
+      }
+      const p=1/(1+Math.exp(-logit));
+      sumLogit+=logit;sumP+=p;
+      if(p>0.5)wins++;else if(p<0.5)losses++;else ties++;
+    }
+    for(const f of detail){
+      f.signMean=f.signSum/n;
+      f.contribution=f.coef*(f.signMean-f.mean)/f.scale;
+    }
+    const avgLogit=sumLogit/n,avgWinRate=sumP/n;
+    return {
+      cell:{name:row.name,cn:row.cn,rank:row.rank,score:row.score,total:rows.length},
+      matched:(result.matched||[]).slice(),
+      nCells:rows.length,nOpponents:n,
+      winScore:row.score,recomputedWinScore:avgWinRate,wins,losses,ties,
+      avgLogit,avgWinRate,intercept:d.intercept,
+      features:detail,
+      sumContribution:detail.reduce((s,f)=>s+f.contribution,0),
+      featuresLabel:features
+    };
+  }
+  api.V3Engine={prepare,score,explain,features};
 })(globalThis);

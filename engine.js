@@ -164,7 +164,7 @@
       for (let c=0; c<p; c++,k++) { z+=u[c]*part.z[k]; a+=x[c]*part.a[k]; }
       Z[r]=z; A[r]=a/p;
     }
-    return {Z,A,x};
+    return {Z,A,x,u};
   }
 
   function mean(arr, gs) {
@@ -183,7 +183,79 @@
     const vectors=[std.Z,std.A,bal.A,bal.Z];
     const rows=ref.categories.map(cell=>({...cell,values:vectors.map(v=>mean(v,cell.groups))}));
     if (!rows.some(r=>Number.isFinite(r.values[0]))) fail('标准化后没有可比较的变化，无法计算 Z 分数。');
-    return {name:table.headers[sampleIndex], rows, vectors, stats, options:{...options}, coverage:bal.x, pairs:std.x};
+    return {name:table.headers[sampleIndex], rows, vectors, stats, options:{...options},
+      coverage:bal.x, pairs:std.x,
+      // Per-unit inputs kept for the derivation drawer (same numbers used above).
+      parts:{standard:{x:std.x,u:std.u},balanced:{x:bal.x,u:bal.u}}};
+  }
+
+  // Per-cell decomposition of the four scores. Uses the projected x/u vectors
+  // cached on the score result, so on-demand calls stay cheap.
+  function explainCell(sample, ref, cell, tissue='') {
+    const parts=sample.parts;
+    if (!parts) fail('缺少推导所需的中间数据，请重新计算。');
+    const std=parts.standard, bal=parts.balanced;
+    const pStd=ref.pairs.length, pBal=ref.ligands.length;
+    let cols=cell.groups;
+    if (tissue) {
+      const g=cell.groups.find(i=>ref.tissues[i]===tissue);
+      if (g===undefined) fail('该细胞不包含所选参考组织。');
+      cols=[g];
+    }
+    const avgAt=(arr,g)=>arr[g];
+    const meanOver=(arr,base,stride,c)=>{let s=0;for(const g of cols)s+=arr[g*stride+c];return s/cols.length;};
+    const groups=cell.groups.map(g=>({tissue:ref.tissues[g],
+      values:sample.vectors.map(v=>v[g])}));
+    const tissueValues=tissue?groups.find(x=>x.tissue===tissue)?.values:null;
+    const values=cell.values;
+    const pairs=[];
+    const ligandMap=new Map();
+    for (let c=0;c<pStd;c++) {
+      const x=std.x[c];
+      const z=meanOver(ref.standard.z,0,pStd,c);
+      const a=meanOver(ref.standard.a,0,pStd,c);
+      const item={index:c,ligand:ref.pairs[c],receptor:ref.receptors[c],x,u:std.u[c],z,a,
+        matched:x>0,contribZ:std.u[c]*z,contribA:x*a/pStd};
+      pairs.push(item);
+      if(!(x>0)) continue;
+      let agg=ligandMap.get(ref.pairs[c]);
+      if(!agg){agg={ligand:ref.pairs[c],x,units:0,contribZ:0,contribA:0,maxAbsZ:0};ligandMap.set(ref.pairs[c],agg);}
+      agg.units++;agg.contribZ+=item.contribZ;agg.contribA+=item.contribA;
+      agg.maxAbsZ=Math.max(agg.maxAbsZ,Math.abs(item.contribZ));
+    }
+    const balanced=[];
+    for (let c=0;c<pBal;c++) {
+      const x=bal.x[c];
+      const z=meanOver(ref.balanced.z,0,pBal,c);
+      const a=meanOver(ref.balanced.a,0,pBal,c);
+      balanced.push({index:c,ligand:ref.ligands[c],x,u:bal.u[c],z,a,
+        matched:x>0,contribZ:bal.u[c]*z,contribA:x*a/pBal});
+    }
+    const byAbs=key=>(a,b)=>Math.abs(b[key])-Math.abs(a[key]);
+    const sum=(arr,key,pred=()=>true)=>arr.reduce((s,v)=>s+(pred(v)?v[key]:0),0);
+    const matchedPairs=pairs.filter(p=>p.matched), matchedLigands=balanced.filter(p=>p.matched);
+    return {
+      cell:{name:cell.name,cn:cell.cn,lineage:cell.lineage,rank:cell.rank,total:sample.rows.length},
+      values,groups,tissue,tissueValues,
+      counts:{pStd,pBal,matchedPairs:matchedPairs.length,matchedLigands:matchedLigands.length},
+      standard:{
+        pairsCount:matchedPairs.length,
+        topPairs:[...matchedPairs].sort(byAbs('contribZ')).slice(0,12),
+        topBackground:[...pairs].filter(p=>!p.matched).sort(byAbs('contribZ')).slice(0,5),
+        topLigands:[...ligandMap.values()].sort(byAbs('contribZ')).slice(0,10),
+        sumZ:sum(pairs,'contribZ'),sumA:sum(pairs,'contribA'),
+        matchedZ:sum(pairs,'contribZ',p=>p.matched),backgroundZ:sum(pairs,'contribZ',p=>!p.matched)
+      },
+      balanced:{
+        ligandsCount:matchedLigands.length,
+        topLigands:[...matchedLigands].sort(byAbs('contribZ')).slice(0,10),
+        topBackground:[...balanced].filter(p=>!p.matched).sort(byAbs('contribZ')).slice(0,5),
+        sumZ:sum(balanced,'contribZ'),sumA:sum(balanced,'contribA'),
+        matchedZ:sum(balanced,'contribZ',p=>p.matched),backgroundZ:sum(balanced,'contribZ',p=>!p.matched)
+      },
+      allPairs:pairs,
+      allBalanced:balanced
+    };
   }
 
   function ranked(sample, ref, tissue='', metric=0) {
@@ -208,5 +280,5 @@
     return '"'+s.replace(/"/g,'""')+'"';
   }
   function csv(rows) { return '\uFEFF'+rows.map(row=>row.map(escapeCsv).join(',')).join('\r\n')+'\r\n'; }
-  api.EVEngine = {parse,candidateColumns,prepare,score,ranked,csv,keys,maxBytes};
+  api.EVEngine = {parse,candidateColumns,prepare,score,ranked,explainCell,csv,keys,maxBytes};
 })(globalThis);

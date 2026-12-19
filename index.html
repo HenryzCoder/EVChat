@@ -4,16 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>EV 靶向分析 · 受体细胞排序</title>
+  <title>EV 靶向分析 · 双模型受体细胞排序</title>
   <link rel="icon" href="logo.svg">
   <link rel="stylesheet" href="workbench.css">
   <script defer src="art.js"></script>
   <script defer src="engine.js"></script>
   <script defer src="v3-engine.js"></script>
+  <script defer src="compare.js"></script>
   <script defer src="data/names.js"></script>
   <script defer src="data/reference.js"></script>
   <script defer src="data/v3-names.js"></script>
   <script defer src="data/v3.js"></script>
+  <script defer src="data/sample.js"></script>
+  <script defer src="data/protein-catalog.js"></script>
+  <script defer src="data/presets.js"></script>
+  <script defer src="data/cell-crosswalk.js"></script>
   <script defer src="workbench.js"></script>
 </head>
 <body>
@@ -28,31 +33,91 @@
     <div class="hero">
       <canvas id="vesicle" width="960" height="450" aria-hidden="true"></canvas>
       <h2>EV 特征</h2>
-      <p>输入候选蛋白，选择排序模型</p>
+      <p>选择蛋白，双模型并行评估候选受体细胞</p>
     </div>
     <div class="controls">
-      <div class="flex inputLabel">
-        <label for="proteins">候选蛋白</label>
-        <div class="flex small"><button id="example">填入示例</button><button id="clear">清空</button></div>
+      <div class="modeTabs" role="tablist" aria-label="输入方式">
+        <button type="button" class="modeTab" role="tab" data-input-mode="preset" aria-selected="true">选择预设特征<small>推荐</small></button>
+        <button type="button" class="modeTab" role="tab" data-input-mode="example" aria-selected="false">选择示例</button>
+        <button type="button" class="modeTab" role="tab" data-input-mode="advanced" aria-selected="false">高级：粘贴或上传</button>
       </div>
-      <div class="entry" id="entry">
-        <div id="chips"></div>
-        <textarea id="proteins" rows="1" spellcheck="false" autocomplete="off" placeholder="输入基因符号，用逗号或换行分隔"></textarea>
+
+      <div id="presetPane" class="inputPane" role="tabpanel">
+        <div class="flex inputLabel">
+          <label>预设组合 <span class="mutedTag">演示用 · 不代表生物学结论</span></label>
+        </div>
+        <div id="presetList" class="presetList"></div>
+        <div class="selectorBlock">
+          <div class="flex inputLabel">
+            <label for="proteinSearch">从可选配体清单中选择</label>
+            <span class="hint" id="catalogCount">480 个基因</span>
+          </div>
+          <div class="searchField">
+            <span data-icon="search" aria-hidden="true"></span>
+            <input id="proteinSearch" type="search" placeholder="搜索基因符号，如 CXCL12、LAMA5、GDF15" autocomplete="off" spellcheck="false" aria-describedby="filteredCount">
+          </div>
+          <div id="selectorResults" class="selectorResults" role="listbox" aria-multiselectable="true" aria-label="可选配体清单"></div>
+          <div class="selectorActions">
+            <button type="button" id="selectFiltered">全选筛选结果</button>
+            <span id="filteredCount" class="hint"></span>
+            <button type="button" id="clearSelection">清空</button>
+          </div>
+        </div>
+        <div class="selectedBlock">
+          <div class="flex inputLabel">
+            <label>已选蛋白 <span id="selectedCount" class="hint"></span></label>
+            <span class="hint">默认等权</span>
+          </div>
+          <div id="presetChips" class="chipBox" aria-live="polite"></div>
+        </div>
+        <p class="hintLine">预设组合与清单均按等权计算。需要填写丰度、粘贴名单或上传表格，请切换到“高级：粘贴或上传”。</p>
       </div>
-      <div class="flex utilities">
-        <button id="upload" data-icon="upload">导入表格</button>
-        <button id="weights" data-icon="sliders">填写丰度</button>
+
+      <div id="examplePane" class="inputPane" role="tabpanel" hidden>
+        <div class="flex inputLabel"><label>一键示例</label><span class="hint">默认示例自测值保持不变</span></div>
+        <div class="exampleList">
+          <button type="button" class="exampleCard" id="runDefaultExample">
+            <strong>默认示例</strong>
+            <span class="exGenes">APP · HSPG2 · COL4A2 · LAMA5 · GDF15 · LAMC1</span>
+            <small>6 蛋白等权 · 一键演示 · EVChat 656 类 / targeting_V3 154 类</small>
+          </button>
+          <button type="button" class="exampleCard" id="runFullExample">
+            <strong>完整官方示例</strong>
+            <span class="exGenes">253J_EV_0 蛋白组（6,177 行丰度）</span>
+            <small>EVChat 首位非髓鞘型施万细胞 Z≈5.224 · targeting_V3 首位 I 型肺泡细胞</small>
+          </button>
+        </div>
+        <p class="hintLine">示例数据仅用于演示。完整官方示例在 evchat-details.html 中也可查看详细组织分层。</p>
+        <a class="exampleLink" href="evchat-details.html" target="_blank" rel="noopener">EVChat 详细版与完整示例 ↗</a>
       </div>
-      <div id="samples" hidden><label for="sample">当前样本</label><select id="sample"></select></div>
+
+      <div id="advancedPane" class="inputPane" role="tabpanel" hidden>
+        <div class="flex inputLabel">
+          <label for="proteins">候选蛋白</label>
+          <div class="flex small"><button type="button" id="example">填入示例</button><button type="button" id="clear">清空</button></div>
+        </div>
+        <div class="entry" id="entry">
+          <div id="chips"></div>
+          <textarea id="proteins" rows="1" spellcheck="false" autocomplete="off" placeholder="输入基因符号，用逗号或换行分隔"></textarea>
+        </div>
+        <div class="flex utilities">
+          <button type="button" id="upload" data-icon="upload">导入表格</button>
+          <button type="button" id="weights" data-icon="sliders">填写丰度</button>
+        </div>
+        <div id="samples" hidden><label for="sample">当前样本</label><select id="sample"></select></div>
+      </div>
+
       <fieldset>
         <legend>排序模型</legend>
-        <div class="models">
-          <label><input name="model" type="radio" value="EVChat" checked><span>EVChat</span></label>
+        <div class="models models3">
+          <label><input name="model" type="radio" value="dual" checked><span>双模型对比</span></label>
+          <label><input name="model" type="radio" value="EVChat"><span>EVChat</span></label>
           <label><input name="model" type="radio" value="targeting_V3"><span>targeting_V3</span></label>
         </div>
       </fieldset>
       <p id="modelHint"></p>
       <p role="alert" id="inputError" hidden></p>
+      <p id="staleHint" class="staleHint" hidden>输入已更改，当前显示仍为上次结果；点击“生成排名”更新。</p>
       <button class="primary" id="rank" data-icon="arrow" disabled>生成排名</button>
     </div>
   </section>
@@ -62,9 +127,26 @@
       <div class="flex resultActions">
         <button id="filter" data-icon="filter">筛选</button>
         <button id="save" data-icon="download" disabled>导出</button>
+        <button id="report" data-icon="download" disabled>导出报告</button>
       </div>
     </div>
     <div id="context" class="context" aria-live="polite"></div>
+    <div id="viewTabs" class="viewTabs" role="group" aria-label="结果视图" hidden>
+      <button type="button" data-view="compare" aria-pressed="true">双模型对比</button>
+      <button type="button" data-view="EVChat" aria-pressed="false">EVChat 排名</button>
+      <button type="button" data-view="targeting_V3" aria-pressed="false">targeting_V3 排名</button>
+    </div>
+    <div id="compareControls" class="toolbar" hidden>
+      <div class="search"><span data-i="search" aria-hidden="true"></span><input id="cmpSearch" type="search" aria-label="搜索细胞名称" placeholder="搜索细胞名称（中 / 英文）" autocomplete="off"></div>
+      <select id="cmpLineage" aria-label="谱系筛选"></select>
+      <select id="cmpTissue" aria-label="组织筛选（仅 EVChat 重新排名）"></select>
+      <select id="cmpTopK" aria-label="显示前多少名">
+        <option value="10">Top 10</option>
+        <option value="20">Top 20</option>
+        <option value="50">Top 50</option>
+      </select>
+      <button type="button" id="cmpClear" class="clearBtn">清除筛选</button>
+    </div>
     <button id="activeFilter" hidden></button>
     <div id="list">
       <p class="empty">正在载入本地图谱…</p>
@@ -76,11 +158,24 @@
     </div>
   </section>
 </main>
-<footer class="wrap">仅供科研预筛，排序分数不代表实际结合或摄取概率。</footer>
+<footer class="wrap">仅供科研预筛，排序分数不代表实际结合或摄取率。两模型分数尺度不同，仅比较排名 / 百分位 / 方向。</footer>
 <dialog id="dialog" aria-labelledby="dialogTitle">
   <div class="flex dialog-head"><h2 id="dialogTitle"></h2><button id="close" data-icon="close" aria-label="关闭"></button></div>
   <div id="body"></div>
   <div id="actions" class="flex"></div>
 </dialog>
+<div id="drawerBackdrop" class="drawerBackdrop" hidden></div>
+<aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+  <div class="drawerHead">
+    <div class="drawerTitleWrap">
+      <span class="drawerTag">推导过程</span>
+      <h2 id="drawerTitle"></h2>
+      <p id="drawerSub"></p>
+    </div>
+    <button type="button" id="drawerClose" data-icon="close" aria-label="关闭推导过程"></button>
+  </div>
+  <div id="drawerTabs" class="drawerTabs" role="tablist" aria-label="模型推导"></div>
+  <div id="drawerBody" class="drawerBody"></div>
+</aside>
 </body>
 </html>
