@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob:; connect-src 'none'; font-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>EVChat · EV 靶向分析</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="art.js"></script>
+  <script defer src="engine.js"></script>
+  <script defer src="data/names.js"></script>
+  <script defer src="data/sample.js"></script>
+  <script defer src="data/reference.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="navbar">
+    <div class="wrap nav-inner">
+      <div class="brand"><img src="logo.svg" alt="" width="38" height="38"><span>EVChat</span></div>
+      <nav aria-label="主菜单">
+        <a class="return-link" href="index.html">返回双模型工作台</a>
+        <button id="method">方法与数据</button>
+      </nav>
+      <div class="nav-end"><span class="offline"><i></i>本地运行</span><button id="guide" data-icon="book">使用指南</button></div>
+    </div>
+  </header>
+  <main class="wrap" id="analysis">
+    <section class="intro">
+      <div><h1>EV 靶向分析</h1><p>根据 EV 蛋白丰度，评估不同细胞类型的配体与受体相容性。</p></div>
+      <div class="actions">
+        <button class="btn" id="export" data-icon="download" disabled>导出结果</button>
+        <button class="btn primary" id="import" data-icon="upload" disabled>导入蛋白组</button>
+      </div>
+    </section>
+    <noscript>请启用 JavaScript 后使用此离线工具。</noscript>
+    <div id="status" role="status">正在读取离线参考图谱…</div>
+    <div class="workspace" id="workspace" hidden>
+      <aside>
+        <section class="panel sample">
+          <div class="sample-hero">
+            <canvas id="vesicle" width="960" height="450" aria-hidden="true"></canvas>
+            <div class="hero-text"><span id="tag" class="sample-tag"></span>
+              <h2 id="sampleName"></h2><p id="source"></p>
+            </div>
+          </div>
+          <div id="samplePicker" hidden>
+            <label for="pick">当前样本</label>
+            <div class="selectbox"><select id="pick"></select></div>
+          </div>
+          <div class="stat-head"><h2>样本概况</h2><button class="link" id="details">查看详情<span data-i="next"></span></button></div>
+          <dl class="stats" id="stats"></dl>
+          <div class="sparse" id="sparse" hidden></div>
+        </section>
+        <section class="panel params">
+          <div class="stat-head"><h2>分析设置</h2><button id="reset" class="link muted" data-icon="reset">重置</button></div>
+          <div class="field"><label for="tissue">参考组织</label><div class="selectbox"><select id="tissue"></select></div></div>
+          <div class="field"><div class="metric-title"><label for="metric">评分指标</label><button class="tip" id="metricsInfo" aria-label="查看评分说明" data-icon="info"></button></div><div class="selectbox">
+            <select id="metric">
+              <option value="0">相容性 Z 分数</option><option value="1">可用性 A 分数</option><option value="3">配体平衡 Z 分数</option><option value="2">配体平衡 B 分数</option>
+            </select></div></div>
+          <p class="interpret"><span data-i="info"></span><span id="interpret"></span></p>
+        </section>
+      </aside>
+      <section class="panel ranking">
+        <div class="rank-header">
+          <div class="rank-title"><h2>候选细胞排名</h2><span id="total" aria-live="polite"></span></div>
+          <div class="switch" aria-label="结果视图" role="group">
+            <button id="chartView" aria-pressed="true" data-icon="bar">图表</button>
+            <button id="tableView" aria-pressed="false" data-icon="table">表格</button>
+          </div>
+        </div>
+        <div class="tools">
+          <div class="search"><span data-i="search"></span><input type="search" id="search" aria-label="搜索细胞名称" placeholder="搜索细胞名称（中 / 英文）" autocomplete="off"></div>
+          <div class="selectbox"><select id="lineage" aria-label="选择细胞谱系"></select></div>
+          <div class="selectbox"><select id="limit" aria-label="每页显示数量">
+            <option value="10">每页 10 条</option><option value="20">每页 20 条</option><option value="50">每页 50 条</option><option value="100">每页 100 条</option>
+          </select></div>
+        </div>
+        <p id="filterHint" hidden></p>
+        <div id="results"></div>
+        <div class="rank-footer">
+          <span id="range"></span>
+          <div id="pageButtons">
+            <button class="pager" id="prev" data-icon="prev" aria-label="上一页"></button>
+            <span id="page"></span>
+            <button class="pager" id="next" data-icon="next" aria-label="下一页"></button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <footer><span>EVChat <span class="sep">·</span> 固定参考版</span><span>健康人细胞图谱 <span class="sep">/</span> 30 个组织来源 <span class="sep">/</span> 656 类细胞</span></footer>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialogTitle">
+    <div class="dialog-head"><h2 id="dialogTitle"></h2><button id="close" aria-label="关闭" class="iconbtn" data-icon="close"></button></div>
+    <div id="dialogBody"></div>
+    <div id="dialogFoot"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
